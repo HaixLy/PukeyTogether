@@ -7,6 +7,7 @@ local log
 local aiPath="/Game/Bacchus/Gameplay/Character/Fam/Ability/GA_Fam_SelectGlass.GA_Fam_SelectGlass_C"
 local completePath="/Script/Bacchus.BCS_GlassPlacementHandler:IsSelectedByPlayerAndBartender"
 local stateRoot="/Game/Bacchus/Gameplay/MainGame/State/"
+local trickPhase="GA_MainGameState_SelectTrickCard_C"
 local statusFields={"bBusted","bFamDefeatSealedOnCheer","AlcoholCurrent","AlcoholPrevious","AlcoholMax",
     "AlcoholCurrentPercent","DrinkHistory","Level","LevelUpThreshold","LevelUpThresholdOffset","TotalTP",
     "TotalAlcoholConsumed","AlcoholState","LastDrinkAlcoholPower","DrinkResultEffects","DrawCardEffects"}
@@ -100,12 +101,25 @@ function M.selectionsComplete()
 end
 function M.startRound(g)
     if M.resetTurn==g.CurrentTurn then return end
-    M.resetTurn=g.CurrentTurn
+    M.resetTurn=g.CurrentTurn;M.hostTrick=nil
     g.bIsReverseGlassSelect=false
     M.picked={false,false};M.pickCounts={0,0};M.pickOwners={}
     M.remoteDouble=false;M.hostDouble=false;M.remoteSkipAbility=nil
     require("seat_effects").reset()
     for _,glass in ipairs(contexts.array(g.GlassPlacementHandler.GlassesOnBoard)) do glass.bIsKnownToBartender=false end
+end
+local function pickState(g)
+    if M.roundTurn~=g.CurrentTurn then
+        M.roundGlasses=contexts.array(g.GlassPlacementHandler.GlassesOnBoard)
+        M.roundTurn=g.CurrentTurn
+        -- Advance the normal order only when a round actually enters selection.
+        -- The native reverse effect changes this round's order only.
+        local first=M.nextPickFirst
+        M.roundFirst=g.bIsReverseGlassSelect and 1-first or first
+        M.nextPickFirst=1-first
+    end
+    g.bIsReverseGlassSelect=false
+    return M.roundFirst==1 and "GA_MainGameState_SelectGlassBartender" or "GA_MainGameState_SelectGlassPlayer"
 end
 local function hostDouble()
     local path="/Game/Bacchus/Gameplay/MainGame/SkillItem/Skill/Ability/GA_SkillEffect_SelectGlassTwice.GA_SkillEffect_SelectGlassTwice_C"
@@ -121,6 +135,10 @@ function M.onAbility(object)
     if not M.enabled or M.mappingHost then return end
     local name=object:GetClass():GetFName():ToString()
     if name=="GA_MainGameState_ShuffleDrinksOnBoard_C" then M.startRound(game()) end
+    if name==trickPhase and M.active==2 and M.hostTrick==object:GetAddress() then
+        -- A new guest activation can reuse the host's native ability instance.
+        M.hostTrick=nil
+    end
     if name=="GA_SkillEffect_SelectGlass_RemoveGlass_C" then require("seat_effects").noteBreak(M.active) end
     if name=="GA_SkillEffect_SkipSelectGlass_C" and M.active==2 then M.remoteSkipAbility=object end
     if name=="GA_MainGameState_SelectGlassPlayer_C" and require("seat_effects").skipped[2] and not require("seat_effects").skipped[1] then
@@ -215,6 +233,8 @@ local function enable(logger)
         copyStatus(M.statuses[seat],seat==1 and g.Player.DrinkerStatus or g.Bartender.DrinkerStatus)
     end
     M.active=1;M.modelRoles={};M.remoteDouble=false;M.hostDouble=false;M.remoteSkipAbility=nil;M.pickCounts={0,0};M.pickOwners={};M.resetTurn=nil
+    M.nextPickFirst=M.firstPlayer
+    M.roundTurn=nil;M.roundFirst=nil;M.roundGlasses=nil;M.hostTrick=nil
     require("seat_effects").reset()
     g.bIsReverseGlassSelect=false;M.picked={false,false}
     M.refreshStatusViews(g)
@@ -246,10 +266,21 @@ local function enable(logger)
         if not M.enabled then return end
         local current=context:get()
         local name=current:GetClass():GetFName():ToString()
-        if name=="GA_MainGameState_DrawCard_C" or name=="GA_MainGameState_ChoiseSkillItem_C" or name=="GA_MainGameState_SelectTrickCard_C" then
-            if name=="GA_MainGameState_SelectTrickCard_C" then
+        local trick=name==trickPhase
+        if name=="GA_MainGameState_DrawCard_C" or name=="GA_MainGameState_ChoiseSkillItem_C" or trick then
+            local g
+            if trick then
+                g=game()
+                if M.roundTurn==g.CurrentTurn then
+                    current.NextStateAbilityClass=abilityClass(pickState(g))
+                    return
+                end
+                if M.active==2 and M.hostTrick==current:GetAddress() then
+                    current.NextStateAbilityClass=abilityClass(name:gsub("_C$",""))
+                    return
+                end
                 local tag={TagName=FName("Bacchus.SkillEffect.Drink.Skip.Player")}
-                local asc=game().MainGameDirector.AbilitySystem
+                local asc=g.MainGameDirector.AbilitySystem
                 require("seat_effects").finishBreak(asc:GetGameplayTagCount(tag)>0,function()
                     -- SkipSelectGlass grants an ability-owned tag. Removing loose
                     -- tags cannot remove it; end this exact native ability.
@@ -258,22 +289,16 @@ local function enable(logger)
                 end)
             end
             if M.active==1 then
+                if trick then M.hostTrick=current:GetAddress() end
                 M.switch(2)
-                if name=="GA_MainGameState_SelectTrickCard_C" then
-                    local ok,err=pcall(require("rules").applyGuestHand,game())
+                if trick then
+                    local ok,err=pcall(require("rules").applyGuestHand,g)
                     if not ok then log("Guest hand rule failed: "..tostring(err)) end
                 end
                 current.NextStateAbilityClass=abilityClass(name:gsub("_C$",""))
             else
                 M.switch(1)
-                local nextName="GA_MainGameState_SuggestChangeRules"
-                if name=="GA_MainGameState_SelectTrickCard_C" then
-                    M.roundGlasses=contexts.array(game().GlassPlacementHandler.GlassesOnBoard)
-                    M.roundTurn=game().CurrentTurn
-                    M.roundFirst=game().bIsReverseGlassSelect and 1-M.firstPlayer or M.firstPlayer
-                    game().bIsReverseGlassSelect=false
-                    nextName=M.roundFirst==1 and "GA_MainGameState_SelectGlassBartender" or "GA_MainGameState_SelectGlassPlayer"
-                end
+                local nextName=trick and pickState(g) or "GA_MainGameState_SuggestChangeRules"
                 current.NextStateAbilityClass=abilityClass(nextName)
             end
         end

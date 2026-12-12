@@ -35,7 +35,7 @@ function M.start(logger,handlers)
             local ours=false
             widget.ChoiceButtons:ForEach(function(_,value)
                 local label=value:get().ComponentText:ToString()
-                if label=="创建房间" or label=="房间信息" then ours=true end
+                if label=="创建房间" or label=="局域网开房" or label=="异地开房" or label=="房间信息" then ours=true end
             end)
             if ours then widget:ReturnToParent(false,0);widget:RemoveFromParent() end
         end)
@@ -248,6 +248,77 @@ end
 local function busyRoom(data)
     return data and (data.phase=="playing" or data.phase=="initializing")
 end
+function M.meshStatus(value)
+    local status=value and value.mesh_status
+    if type(status)=="string" and status~="" then return status end
+end
+local function inviteChoices(value)
+    local data=value and value.room
+    if not data then return {} end
+    local mesh=value.mesh_invite
+    if type(mesh)=="string" and mesh:match("^pukey%+mesh://%S+$") then
+        return data.owner and {{label="异地邀请",invite=mesh,mesh=true}} or {}
+    end
+    -- Only the room creator can share an internet invite. The LAN address on
+    -- an internet guest's room record is not a usable substitute.
+    if M.meshStatus(value) then return {} end
+    if data.owner and not data.dedicated and type(value.invite_choices)=="table" then
+        local choices={}
+        for _,choice in ipairs(value.invite_choices) do
+            if type(choice)=="table" and type(choice.label)=="string" and choice.label~="" and
+               type(choice.invite)=="string" and choice.invite:match("^pukey://%S+$") then
+                choices[#choices+1]=choice
+            end
+        end
+        return choices
+    end
+    -- Dedicated servers, LAN guests, and older bridges supply one address.
+    if type(data.invite)=="string" and data.invite~="" and not data.invite:match("^pukey%+mesh://") then
+        return {{label="房间地址",invite=data.invite}}
+    end
+    return {}
+end
+function M.inviteSummary(value)
+    local choices=inviteChoices(value)
+    if #choices==0 then return M.meshStatus(value) or "暂无可分享的房间地址。" end
+    if choices[1].mesh then return M.meshStatus(value) or "异地邀请已就绪。","复制异地邀请" end
+    if #choices==1 then return choices[1].invite,"复制房间地址" end
+    return "可分享地址："..#choices.." 个","选择房间地址"
+end
+function M.copyInvite(title,value,back,done)
+    local data=value and value.room
+    if not data then return end
+    local function current()
+        local fresh=actions.state(true)
+        local active=fresh and fresh.room
+        if active and active.id==data.id and active.owner_id==data.owner_id and active.member==data.member
+            and active.owner==data.owner and busyRoom(active)==busyRoom(data) then return fresh end
+    end
+    local function expired()
+        M.message(title,"房间、房主或可用邀请已变化，请重新查看。","返回","关闭",function(yes)
+            if yes then back(title) end
+        end)
+    end
+    local choices=inviteChoices(value)
+    local function copy(choice)
+        for _,available in ipairs(inviteChoices(current())) do
+            if available.invite==choice.invite then
+                StaticFindObject("/Script/LowEntryExtendedStandardLibrary.Default__LowEntryExtendedStandardLibrary"):ClipboardSet(available.invite)
+                log("Copied room invite at user's request")
+                done(title,available.mesh)
+                return
+            end
+        end
+        expired()
+    end
+    if #choices==1 then copy(choices[1]);return end
+    if #choices==0 or not current() then expired();return end
+    local entries={}
+    for _,choice in ipairs(choices) do
+        entries[#entries+1]={choice.label,function() copy(choice) end}
+    end
+    paged(title,entries,back)
+end
 local function backToRoom(title)
     if valid(title) then M.open(title) else M.close() end
 end
@@ -255,6 +326,12 @@ local function runAdmin(title,op,target,prompt)
     local original=actions.data()
     if not original or not original.owner then return end
     local function perform()
+        if op=="transfer" then
+            local value=actions.state(true)
+            local data=value and value.room
+            if not data or data.id~=original.id or data.owner_id~=original.owner_id
+                or not data.owner or M.meshStatus(value) then return end
+        end
         actions.manage({type="manage",op=op,target=target,room_id=original.id},function(data,err)
             if not data or data.id~=original.id or (not title and not busyRoom(data)) then return end
             if title and (not valid(title) or not title:IsInViewport() or busyRoom(data)) then return end
@@ -276,7 +353,8 @@ local function runAdmin(title,op,target,prompt)
     end)
 end
 local function memberOptions(title,id)
-    local data=actions.data()
+    local value=actions.state()
+    local data=value and value.room
     if not data or not data.owner then return end
     local target
     for _,m in ipairs(data.members) do if m.id==id then target=m end end
@@ -287,7 +365,7 @@ local function memberOptions(title,id)
     entries[#entries+1]={(target.muted and "解除禁言 · " or "禁言 · ")..label,function()
         runAdmin(title,target.muted and "unmute" or "mute",id)
     end}
-    if target.online then
+    if target.online and not M.meshStatus(value) then
         entries[#entries+1]={"转让房主 · "..label,function()
             runAdmin(title,"transfer",id,"将房主转让给 "..label..(data.dedicated and "？\n服务器地址和席位保持不变。" or "？\n所有人将自动连接新房主，房间地址会变化。"))
         end}
@@ -300,7 +378,8 @@ local function memberOptions(title,id)
     options(title,entries)
 end
 function M.manage(title)
-    local data=actions.data()
+    local value=actions.state()
+    local data=value and value.room
     if not data or not data.owner then return end
     local entries={}
     if busyRoom(data) then
@@ -317,12 +396,15 @@ function M.manage(title)
         end
     end
     if busyRoom(data) then
-        entries[#entries+1]={"复制房间地址",function()
-            local current=actions.data()
-            if not current or not current.owner then return end
-            StaticFindObject("/Script/LowEntryExtendedStandardLibrary.Default__LowEntryExtendedStandardLibrary"):ClipboardSet(current.invite)
-            M.message(nil,"已复制当前房间地址。","继续管理","返回对局",function(again) if again then M.manage(nil) end end)
-        end}
+        local _,copyLabel=M.inviteSummary(value)
+        if copyLabel then
+            entries[#entries+1]={copyLabel,function()
+                M.copyInvite(title,value,M.manage,function(t,mesh)
+                    M.message(t,mesh and "已复制异地邀请。" or "已复制当前房间地址。","继续管理","返回对局",
+                        function(again) if again then M.manage(t) end end)
+                end)
+            end}
+        end
     end
     if #entries==0 then
         M.message(title,"暂无其他成员。","返回房间","关闭",function(yes) if yes then backToRoom(title) end end)
@@ -339,7 +421,8 @@ end
 function M.open(title)
     local data=actions.data()
     if not data then
-        options(title,{{"创建房间",actions.host},{"加入服务器",actions.direct},{"剪贴板加入房间",actions.join},{"返回"}})
+        options(title,{{"局域网开房",actions.host},{"异地开房",actions.hostMesh},{"加入服务器",actions.direct},
+            {"剪贴板加入房间",actions.join},{"返回"}})
         return
     end
     local entries={}

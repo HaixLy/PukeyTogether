@@ -5,6 +5,7 @@ local counter=0
 local pending,lastLaunch=0,0
 local currentTitle
 local pendingDeadline=0
+local pendingDialog,pendingStatus
 local gameSession=string.format("%08X%08X",math.random(0,0x7fffffff),math.random(0,0x7fffffff))
 local eventSession,eventCursor=nil,0
 local lastState,lastRead
@@ -12,7 +13,7 @@ local settingsRequest
 local returning
 local notice
 function M.returnToRoom(id) returning=id end
-local function state()
+local function state(fresh)
     local f=io.open(bridge.."native-state.json","rb")
     if f then
         local raw=f:read("*a");f:close()
@@ -28,7 +29,7 @@ local function state()
     end
     -- Windows can briefly deny a read during replacement. A valid offline
     -- update above always takes precedence over this short read-error grace.
-    if lastState and os.clock()-lastRead<0.6 and os.time()-lastState.updated_at<5 then return lastState end
+    if not fresh and lastState and os.clock()-lastRead<0.6 and os.time()-lastState.updated_at<5 then return lastState end
 end
 local function ensureAgent()
     if lastState and os.clock()-lastRead<0.15 and os.time()-lastState.updated_at<5 then return end
@@ -69,22 +70,36 @@ function M.info(title)
     local role=data.seat==2 and "观战" or "上桌"
     if data.muted then role=role.." · 禁言" end
     if not data.owner then role=role.." · 房主 "..(data.owner_id+1).."号" end
+    local summary,copyLabel=room.inviteSummary(value)
     local text=string.format("你是 %d 号%s · %s   房间 %d / %d\n%s 对 %s\n酒量上限 %d    基础手牌上限 %d\n%s",
         data.member+1,data.owner and "房主" or "",role,#data.members,data.capacity,player(1),player(2),
-        data.alcohol_limit,data.hand_limit,data.invite)
-    room.message(title,text,"复制房间地址","返回",function(yes)
-        if yes then
-            StaticFindObject("/Script/LowEntryExtendedStandardLibrary.Default__LowEntryExtendedStandardLibrary"):ClipboardSet(data.invite)
-            log("Copied room invite at user's request")
-        end
+        data.alcohol_limit,data.hand_limit,summary)
+    local function back(t)
         local now=state()
-        if now and now.room and (now.room.phase=="lobby" or now.room.phase=="finished") then room.open(title) end
+        if now and now.room and (now.room.phase=="lobby" or now.room.phase=="finished") then room.open(t) end
+    end
+    room.message(title,text,copyLabel or "返回",copyLabel and "返回" or "关闭",function(yes)
+        if yes and copyLabel then room.copyInvite(title,value,M.info,back) else back(title) end
     end)
 end
 function M.open(title) room.open(title) end
-local function waitForRoom(title)
-    currentTitle=title;pending=os.time()+1;pendingDeadline=os.time()+25
-    room.message(title,"正在连接房间，请稍候…","取消","返回",function() pending=0;request({type="leave"}) end)
+local function clearPending()
+    pending=0;pendingDialog=nil;pendingStatus=nil
+end
+local function waitForRoom(title,mesh)
+    currentTitle=title;pending=os.time()+1;pendingDeadline=os.time()+(mesh and 185 or 25)
+    pendingStatus=mesh and "正在建立异地连接，请稍候…" or "正在连接房间，请稍候…"
+    local dialog=room.message(title,pendingStatus,"取消","返回",function() clearPending();request({type="leave"}) end)
+    pendingDialog=mesh and dialog or nil
+end
+local function clipboardInvite()
+    local text=StaticFindObject("/Script/LowEntryExtendedStandardLibrary.Default__LowEntryExtendedStandardLibrary"):ClipboardGet()
+    if (type(text)=="userdata" or type(text)=="table") and text.ToString then text=text:ToString() end
+    if type(text)~="string" then return end
+    text=text:match("^%s*(%S+)%s*$")
+    if not text then return end
+    if text:match("^pukey://.+$") then return text,false end
+    if text:match("^pukey%+mesh://.+$") then return text,true end
 end
 function M.start(logger,folder)
     log=logger;scripts=folder;bridge=scripts.."../bridge/";json=require("json")
@@ -92,6 +107,7 @@ function M.start(logger,folder)
     sessionFile:write(gameSession);sessionFile:close()
     require("runtime").setup(log,request)
     room.start(log,{
+        state=state,
         data=function() local value=state();return value and value.room end,
         manage=function(change,done)
             change.request_id=gameSession.."-manage-"..(counter+1)
@@ -107,6 +123,9 @@ function M.start(logger,folder)
         host=function(title)
             request({type="host"});waitForRoom(title)
         end,
+        hostMesh=function(title)
+            request({type="host_mesh"});waitForRoom(title,true)
+        end,
         direct=function(title)
             room.direct(title,function(address,password)
                 request({type="join",invite=address,password=password})
@@ -114,13 +133,12 @@ function M.start(logger,folder)
             end)
         end,
         join=function(title)
-            local text=StaticFindObject("/Script/LowEntryExtendedStandardLibrary.Default__LowEntryExtendedStandardLibrary"):ClipboardGet()
-            if type(text)~="string" and text then text=text:ToString() end
-            if type(text)~="string" or not text:match("^pukey://") then
-                room.message(title,"请先复制朋友提供的 pukey:// 房间地址，然后再选择加入房间。","返回","关闭")
+            local text,mesh=clipboardInvite()
+            if not text then
+                room.message(title,"请先复制朋友提供的 pukey:// 或 pukey+mesh:// 房间邀请。","返回","关闭")
                 return
             end
-            request({type="join",invite=text});waitForRoom(title)
+            request({type="join",invite=text});waitForRoom(title,mesh)
         end,
         info=M.info,
         ready=function(title,revision)
@@ -147,7 +165,7 @@ function M.start(logger,folder)
                     runtime.stop()
                 end
                 if value.room and (value.room.phase=="initializing" or value.room.phase=="playing") then
-                    if pending>0 then pending=0;room.close() end
+                    if pending>0 then clearPending();room.close() end
                 end
                 room.refresh(value.room)
                 if returning or notice then
@@ -174,7 +192,7 @@ function M.start(logger,folder)
                     if event.id>eventCursor then
                         eventCursor=event.id
                         if event.event=="kicked" and not value.room then
-                            pending=0;returning=nil;settingsRequest=nil;notice="你已被房主移出本房间。"
+                            clearPending();returning=nil;settingsRequest=nil;notice="你已被房主移出本房间。"
                             room.close();runtime.stop()
                         end
                         if settingsRequest and event.request_id==settingsRequest.id then
@@ -197,12 +215,18 @@ function M.start(logger,folder)
         if pending>0 and os.time()>=pending then
             local value=state()
             if value and (value.room or value.error and value.error~="") then
-                pending=0
+                clearPending()
                 local ok,error=pcall(function() M.info(currentTitle) end)
                 if not ok then log("Lobby display failed: "..tostring(error)) end
             elseif os.time()>=pendingDeadline then
-                pending=0;request({type="leave"});room.message(currentTitle,"连接超时，请返回多人游戏重试。","返回","关闭")
-            else pending=os.time()+1 end
+                clearPending();request({type="leave"});room.message(currentTitle,"连接超时，请返回多人游戏重试。","返回","关闭")
+            else
+                local status=room.meshStatus(value)
+                if status and status~=pendingStatus and pendingDialog and room.focus()==pendingDialog then
+                    pendingDialog:SetMessage(FText(status));pendingStatus=status
+                end
+                pending=os.time()+1
+            end
         end
     end)
 end
