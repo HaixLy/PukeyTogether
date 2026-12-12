@@ -1,108 +1,99 @@
-# PukeyTogether · 酒鬼女神的酒诡联机补丁
+# PukeyTogether
 
-在原版菜单的「新游戏」下方增加「多人游戏」。两名玩家使用各自的手牌，其他人可以在游戏内观战和聊天。支持临时局域网房间，也支持像 Minecraft 一样输入地址加入常驻服务器。
+**《酒鬼女神的酒诡》非官方多人联机补丁**。在原版游戏里和朋友对战，两人上桌，最多六人观战。支持局域网开房和 Windows、Linux 独立服务器。
 
-**0.6.0-preview · 协议 8**。客户端适配 Windows x64 Steam 版 1.0.1，构建 27263398。所有玩家和观众需要同一版本的补丁。独立服务器无需安装游戏。
+[下载预览版](https://github.com/teliking/PukeyTogether/releases/tag/v0.6.0-preview) · [安装与联机](#快速开始) · [开服指南](deploy/README.md) · [源码构建](docs/BUILDING.md) · [反馈问题](https://github.com/teliking/PukeyTogether/issues)
 
-## 下载哪个文件
+> [!IMPORTANT]
+> 当前版本为 **v0.6.0-preview**，联机协议为 **8**。客户端仅适配 Windows x64 上的 Steam 版 **1.0.1**（构建 **27263398**）。玩家、观众和服主请使用同一版本的补丁。
 
-| 文件 | 适合谁 | 内容 |
+## 下载
+
+**只想和朋友玩，下载 [Windows 客户端](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview/PukeyTogether-Client.exe) 即可。** 客户端也能创建临时局域网房间。独立服无需安装 Steam、游戏或 Python。
+
+| 使用场景 | 下载文件 | 包含内容 |
 | --- | --- | --- |
-| `PukeyTogether-Client.exe` | 玩家、观众 | 安装或还原游戏补丁，支持直连和原有局域网开房 |
-| `PukeyTogether-Full.exe` | 想在同一台电脑玩和开服的人 | 客户端安装器，另有「导出独立服务端」按钮 |
-| `PukeyTogether-Server.exe` | Windows 服主 | 独立服务器，无需 Steam、游戏或外部 Python 环境 |
-| `PukeyTogether-Server-linux-x86_64.tar.gz` | Linux 服主 | 包含独立程序、示例配置和 systemd 服务，在 Debian 12 x86-64 验证 |
+| 参加对战或观战 | [Client.exe](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview/PukeyTogether-Client.exe) | Windows 客户端安装、更新与还原 |
+| 同一台电脑玩游戏和开服 | [Full.exe](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview/PukeyTogether-Full.exe) | 客户端和可导出的 Windows 独立服 |
+| 用 Windows 托管 | [Server.exe](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview/PukeyTogether-Server.exe) | 独立服务端 |
+| 用 Linux 托管 | [Server-linux-x86_64.tar.gz](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview/PukeyTogether-Server-linux-x86_64.tar.gz) | 独立服务端、配置示例和 systemd 服务 |
 
-Windows 版使用随包的运行时。用 `Get-FileHash .\PukeyTogether-Client.exe` 等命令与 `SHA256SUMS.txt` 核对文件。预览版未签名。
+Windows 安装包未签名。请从本仓库的 [Releases](https://github.com/teliking/PukeyTogether/releases) 下载，可用 [SHA256SUMS.txt](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview/SHA256SUMS.txt) 核对文件。GitHub 自动生成的 Source code 压缩包仅供开发使用。
 
-## 玩家
+## 快速开始
 
-1. 退出游戏，双击 Client 或 Full，点「安装 / 更新客户端」。默认扫描 Steam 游戏库。未找到时手动选择游戏安装目录。
-2. 从 Steam 启动游戏。UE4SS 在启动时加载 Lua 补丁。游戏已运行时安装器会拒绝修改文件。
-3. 选择「多人游戏 → 加入服务器」，填写服主给出的地址，例如 `192.168.1.10:38172` 或 `game.example.org:38172`。默认端口 38172 可省略，地址支持中文冒号。没有密码时留空。
-4. 核对房间编号和席位。上桌的两人都准备后，抽签决定先后手。其余成员自动观战。
-5. 要撤销安装，退出游戏并在安装器中点击「还原上次安装」。备份保存在游戏 Win64 目录的 `pukey-pvp-backups`。升级前请备份其他模组。加载器和设置文件会被替换。
+### 1. 安装补丁
 
-## 自己开服
+1. 关闭游戏。已安装其他 UE4SS 模组时，请先备份加载器和设置文件。
+2. 双击 Client 或 Full，点击 **安装 / 更新客户端**。如未自动找到游戏，手动选择 Steam 游戏安装目录。
+3. 从 Steam 启动游戏。在主菜单的 **新游戏** 下方选择 **多人游戏**。
 
-[Windows / Linux 开服说明](deploy/README.md) 包含 Linux 开机自启步骤。两种服务端使用相同的协议和配置，不需要安装 Steam。游戏客户端仍需 Windows 原版游戏。
+### 2. 进入房间
 
-Linux 版可在下载目录验证和解压，随后按说明创建配置。
+| 连接方式 | 房主或服主 | 其他成员 |
+| --- | --- | --- |
+| 临时局域网房间 | 点击 **创建房间**，在房间信息里复制邀请地址 | 复制收到的 `pukey://` 地址，点击 **剪贴板加入房间** |
+| 独立服务器 | 按[开服指南](deploy/README.md)启动服务，把地址和房间密码发给朋友 | 点击 **加入服务器**，输入地址及可选密码 |
 
-```sh
-sha256sum -c PukeyTogether-Server-linux-x86_64.tar.gz.sha256
-mkdir -p PukeyTogether
-tar -xzf PukeyTogether-Server-linux-x86_64.tar.gz -C PukeyTogether
-cd PukeyTogether
-cp -n server.example.json server.json
-# 先编辑 server.json，配置监听地址及房间密码
-./PukeyTogether-Server
-```
+独立服地址示例为 `192.168.1.10:38172` 或 `game.example.org:38172`。使用默认 TCP 端口 `38172` 时可省略端口号。跨网络联机需要玩家能直接访问服务器。本版不提供 Steam 中继或自动穿透。
 
-Windows 将 Server 放在独立的可写文件夹中。Full 的「导出独立服务端」也会得到相同的文件。首次启动会生成 `server.json` 和包含身份密钥的 `server.pem`。要在首次监听前启用密码，先手工创建以下配置。
+### 3. 选人并开局
 
-```json
-{
-  "bind": "0.0.0.0",
-  "port": 38172,
-  "capacity": 4,
-  "password": ""
-}
-```
+- **上桌**　房主在 **房间设置 → 选人** 中指定两人，或从在线成员中随机抽两人。房主也可以旁观。
+- **准备**　两名玩家确认准备后，系统抽签决定先手。其他成员自动进入观战，也可以中途加入。
+- **对战**　双方各自抽牌、出牌和选杯。已被拿走的酒杯不能再选。观众能看到公开牌桌和结算，看不到手牌与私人探查结果。
+- **聊天**　按 `T` 或点击聊天按钮，消息显示在画面顶部。观众也能参与。
+- **换人**　多人局结算后选择 **返回房间**，房主可重新指定玩家。探索与剧情仍为单人流程。
 
-- `bind` 是监听地址。默认监听本机全部 IPv4 接口。本机测试建议设为 `127.0.0.1`。朋友连接时要填写他们能访问的这台电脑的实际地址。
-- `port` 是 TCP 端口。跨网络需要双方已有可达网络或自行配置可访问的服务器。本版没有 Steam 中继或自动穿透。
-- `capacity` 为初始人数上限，范围 2～8，含玩家、房主及观众。一个进程托管一间房。开多间房请使用不同目录和端口。
-- `password` 留空表示无需密码。请使用独立的房间密码，勿复用账号密码。配置以明文保存在服主电脑。请勿分享配置、私钥及客户端的 bridge 目录。
-- 按 Ctrl+C 停止服务。修改配置后重启生效。服务器重启会重置本次会话的席位、禁言和移出记录。
+## 房间设置
 
-首位加入者成为房主。转让时服务器地址不变。房主离开后由其他在线成员接管。对战玩家掉线会保留席位约 45 秒，超时该局作废。观众离开不影响其他玩家。若服务器证书变更，客户端会拒绝再次连接。先核对主机与身份，再清理错误提示中对应的 `ue4ss/Mods/PukeyPvp/bridge/servers/*.sha256` 记录。
+| 设置 | 默认值 | 可选范围 |
+| --- | --- | --- |
+| 房间人数（含房主和观众） | 4 | 2～8 |
+| 酒量上限 | 19 | 15、19、25、30 |
+| 基础手牌上限 | 4 | 3～6 |
 
-### 临时局域网房间
+在开局前或结算后修改设置，双方需重新准备。原版手牌加成和对局中的酒量变化仍然生效。
 
-也可以直接点「创建房间」，在房间信息中复制 `pukey://` 地址，朋友复制邀请后选择「剪贴板加入房间」。此模式沿用原来的局域网协议。房主需保持在线，转让时所有人须能连到新房主，交接后需要重新复制邀请。
+房主可在大厅或牌桌左下角打开 **房主管理**，执行禁言、解除禁言、移出成员、转让房主或提前结束本局。移出观众不影响对战。移出上桌玩家或结束本局时不计胜负。
 
-## 对战和管理
+## 常见问题
 
-- 房间设置可指定双方、随机抽两人，或调整人数、酒量及基础手牌上限。换人后双方需要重新准备。原版加成仍然有效。
-- 大厅和牌桌左下角有房主管理，可禁言、移出、转让或提前结束本局。移出观众不会中断对局，移出对战玩家会结束本局且不计胜负。
-- 首轮由抽签决定先手，随后轮换。对方选过的酒杯不可再选。观战界面隐藏私人探查和手牌。按 T 或点聊天按钮发言。
-- 目前只覆盖对战内玩法。探索与剧情仍为单人流程。
+<details>
+<summary>房主离开后，其他人还能继续玩吗？</summary>
 
-## 信任边界
+独立服由第一位加入者管理。房主离开时由其他在线成员接管，服务器地址保持不变。对战玩家掉线后有约 45 秒重连时间，超时该局作废。
 
-请只和信任的玩家、服主联机。独立服务端管理成员、授权及转发数据，甲方客户端运行原版游戏逻辑。服务端能处理乙方私有状态，无法保证玩家客户端诚实。客户端编号并非 Steam 身份认证。直连使用 TLS，首次成功连接后按地址固定证书，首次连接需要信任该网络和服务器。临时局域网房间使用明文 TCP。
+临时局域网房间需要房主保持在线。请先转让，再退出。交接成功后需要重新复制邀请地址。如果原房主仍在桌上，请先打完或结束本局。
 
-## 从源码构建
+</details>
 
-Windows x64，Python 3.12，包含 Tk 与 Windows PowerShell 5.1。构建工具按 SHA-256 校验 [UE4SS v4.0.0](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0)。离线时可将原始 `UE4SS_v4.0.0.zip` 放在 `vendor` 下。
+<details>
+<summary>连接超时或提示证书已更改怎么办？</summary>
 
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
-.\.venv\Scripts\python.exe -m unittest discover -s tests
-.\.venv\Scripts\python.exe tools/build.py
-.\.venv\Scripts\python.exe tools/smoke.py
-```
+确认各端版本一致、服务端已启动、填写的地址和 TCP 端口可达。朋友不能用你电脑上的 `127.0.0.1` 连接你的服务器。
 
-产物在 `dist/`。给最后一条命令追加 `--game-exe "完整的游戏 Win64 Shipping EXE 路径"` 可在临时目录复制本机 EXE 并验证安装和还原。测试不会启动游戏或打包本体。
+独立服使用 TLS，客户端首次成功连接后按地址记录证书。如果证书变更，请先向服主核对新指纹。确认无误后，在游戏 Win64 目录的 `ue4ss/Mods/PukeyPvp/bridge/servers/` 下仅移除报错中指定的 `.sha256` 文件，再重新连接。
 
-Linux 上构建独立服使用 Python 3.11 或 3.12、venv、对应的共享 libpython 和 binutils。产物仅打包服务端及通用说明文件，不打包本机配置或证书。
+</details>
 
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements-server.txt pyinstaller==6.22.0
-.venv/bin/python -m unittest discover -s tests -p test_dedicated.py
-.venv/bin/python tools/build_linux.py
-```
+<details>
+<summary>怎样卸载或回退？</summary>
 
-只运行独立服可在 Python 3.11 或 3.12 环境中执行以下命令。默认在当前工作目录读取配置，也可以用 `--config` 指定路径。
+退出游戏，在安装器中点击 **还原上次安装**。备份保存在游戏 Win64 目录的 `pukey-pvp-backups` 中。还原会恢复最近一次安装前的文件。若此前已有旧版补丁，还原后会回到旧版。
 
-```sh
-python -m pip install -r requirements-server.txt
-python src/Server.py --config server.json
-```
+</details>
 
-源码分布见 `mod/PukeyPvp/Scripts`（游戏逻辑与 UI）、`src/pukey_pvp`（联机协议及原版适配）、`src/Server.py`（托管入口）、`src/Installer.py` 与 `scripts/`（安装与还原）。
+## 联机范围与隐私
 
-本项目为非官方补丁，不含游戏本体、存档、Steamworks SDK 或游戏资源。UE4SS 与 [json.lua](https://github.com/rxi/json.lua) 保留各自的 MIT 许可声明。
+请只与信任的玩家和服主联机。甲方客户端执行原版对战规则，服务端管理房间并转发数据，处理过程中可以接触乙方私有状态。客户端编号没有绑定 Steam 身份。临时局域网房间使用明文 TCP。
+
+提交 [Issue](https://github.com/teliking/PukeyTogether/issues) 时请附上补丁版本、游戏构建号、连接方式、所在席位及复现步骤。请勿上传密码、邀请地址、`server.json`、`server.pem` 或完整的 `bridge` 目录。
+
+## 开发与致谢
+
+- [构建、测试和发布](docs/BUILDING.md) · [GitHub Actions](https://github.com/teliking/PukeyTogether/actions/workflows/release.yml)
+- [游戏内 Lua 脚本](mod/PukeyPvp/Scripts) · [联机协议与适配](src/pukey_pvp) · [服务端入口](src/Server.py)
+- [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) 和 [json.lua](https://github.com/rxi/json.lua) 保留各自的 MIT 许可声明。
+
+本项目与游戏开发商和发行商无隶属关系。发行包不含游戏本体、游戏资源、存档或 Steamworks SDK。
