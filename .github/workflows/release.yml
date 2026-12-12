@@ -1,0 +1,126 @@
+name: Build and release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHONUTF8: '1'
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
+
+jobs:
+  build:
+    name: Test and build (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            runner: windows-2022
+            python: '3.12'
+          - platform: linux
+            runner: ubuntu-22.04
+            python: '3.11'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Check tag against package version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: python -c "import os; from src.pukey_pvp import VERSION; assert os.environ['GITHUB_REF_NAME'] == 'v' + VERSION"
+      - run: python -m pip install --only-binary=:all: -r requirements-build.txt
+      - run: python -m unittest discover -s tests -v
+      - name: Build Windows installers and test the bundled room server
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          python tools/build.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/smoke.py
+      - name: Build Linux server and test the extracted archive
+        if: matrix.platform == 'linux'
+        run: |
+          python tools/build_linux.py
+          cd dist
+          sha256sum -c PukeyTogether-Server-linux-x86_64.tar.gz.sha256
+          mkdir check
+          tar -xzf PukeyTogether-Server-linux-x86_64.tar.gz -C check
+          check/PukeyTogether-Server --help
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: packages-${{ matrix.platform }}
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+          path: |
+            dist/PukeyTogether-Client.exe
+            dist/PukeyTogether-Full.exe
+            dist/PukeyTogether-Server.exe
+            dist/SHA256SUMS.txt
+            dist/PukeyTogether-Server-linux-x86_64.tar.gz
+            dist/PukeyTogether-Server-linux-x86_64.tar.gz.sha256
+
+  release:
+    name: Publish verified assets
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: packages
+      - name: Check both builds and create release
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          linux=PukeyTogether-Server-linux-x86_64.tar.gz
+          files=(PukeyTogether-Client.exe PukeyTogether-Full.exe PukeyTogether-Server.exe "$linux")
+          sed -i 's/\r$//' SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          sha256sum -c "$linux.sha256"
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME"
+          cat > ../notes.md <<EOF
+          《酒鬼女神的酒诡》非官方联机补丁，支持两人对战、最多六人观战和游戏内聊天。
+
+          **玩家和观众下载 PukeyTogether-Client.exe 即可。** 请在游戏关闭时安装。所有成员使用同一版本。
+
+          | 附件 | 用途 |
+          | --- | --- |
+          | PukeyTogether-Client.exe | Windows 客户端安装、更新与还原 |
+          | PukeyTogether-Full.exe | Windows 客户端和可单独导出的服务端 |
+          | PukeyTogether-Server.exe | 仅托管 Windows 独立服 |
+          | $linux | Linux x86-64 独立服、配置示例与 systemd 服务 |
+
+          [兼容性与入房步骤]($base/README.md) · [自建服务器]($base/deploy/README.md)
+
+          Windows 安装包未签名。SHA256SUMS.txt 包含四个文件的校验值。
+          EOF
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "PukeyTogether $GITHUB_REF_NAME" --notes-file ../notes.md \
+            "${flags[@]}" "${files[@]}" SHA256SUMS.txt "$linux.sha256"
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json url,assets \
+            --jq '.url, (.assets[] | .name)' >> "$GITHUB_STEP_SUMMARY"
