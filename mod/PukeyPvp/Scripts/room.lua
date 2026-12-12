@@ -4,11 +4,16 @@ local menu=require("menu")
 local log
 local actions
 local owner,dialog,standalone
-local lobbyKey
+local lobbyKey,editNav
 local function valid(o) return o and o:IsValid() end
 local function closeDialog()
     lobbyKey=nil
     local parent=owner
+    if valid(editNav) then
+        editNav:SetAllowAllMenuInput(true)
+        if valid(dialog) then editNav:SetActiveWidget(dialog) end
+    end
+    editNav=nil
     if valid(dialog) then
         if not standalone then dialog:ReturnToParent(false,0) end
         dialog:RemoveFromParent()
@@ -78,6 +83,11 @@ function M.message(title,body,yes,no,onAnswer,waitingText)
     return dialog
 end
 -- Use the original confirmation panel and the same editable controls as chat.
+function M.serverAddress(value)
+    local address=value:gsub("：",":"):gsub("。","."):gsub("%s+","")
+    if address~="" and not address:find(":",1,true) then address=address..":38172" end
+    return address
+end
 function M.direct(title,submit)
     local address,password
     local form=M.message(title,"加入服务器","连接","返回",function(yes)
@@ -86,7 +96,7 @@ function M.direct(title,submit)
         local host=text(address:GetText()):match("^%s*(.-)%s*$")
         local secret=text(password:GetText())
         password:SetText(FText(""))
-        submit(host,secret)
+        submit(M.serverAddress(host),secret)
     end)
     local function control(kind,name)
         return StaticConstructObject(StaticFindObject("/Script/UMG."..kind),form.WidgetTree,FName(name),0x40)
@@ -110,8 +120,24 @@ function M.direct(title,submit)
     password=field("ServerPassword","密码（可留空）",true)
     local pc=FindFirstOf("PlayerController")
     local widgets=StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
-    widgets:SetInputMode_UIOnlyEx(pc,address,0,true)
-    address:SetKeyboardFocus()
+    -- UINav otherwise returns focus to the first button after every keystroke.
+    editNav=pc:GetComponentByClass(StaticFindObject("/Script/UINavigation.UINavPCComponent"))
+    if valid(editNav) then
+        editNav:SetAllowAllMenuInput(false)
+        editNav:SetActiveWidget(nil)
+    end
+    ExecuteInGameThreadWithDelay(180,function()
+        if form~=dialog or not valid(address) then return end
+        widgets:SetInputMode_UIOnlyEx(pc,address,0,true)
+        address:SetKeyboardFocus()
+        local last=address
+        LoopInGameThreadWithDelay(80,function()
+            if form~=dialog or not valid(form) then return true end
+            if password:HasKeyboardFocus() then last=password
+            elseif address:HasKeyboardFocus() then last=address
+            else last:SetKeyboardFocus() end
+        end)
+    end)
 end
 local function options(title,entries)
     closeDialog();owner=title

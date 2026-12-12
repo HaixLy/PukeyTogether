@@ -9,6 +9,13 @@ class NativeLuaTests(unittest.TestCase):
         self.lua=LuaRuntime()
         self.lua.globals().scripts=str(SCRIPTS).replace('\\','/')
         self.lua.execute('package.path=scripts.."/?.lua;"..package.path')
+    def test_direct_address_handles_ime_and_default_port(self):
+        normalize=self.lua.eval('require("room").serverAddress')
+        self.assertEqual(normalize(" 127.0.0.1： 38172 "),"127.0.0.1:38172")
+        self.assertEqual(normalize("192。168。1。2"),"192.168.1.2:38172")
+        self.assertEqual(normalize("[::1]:1234"),"[::1]:1234")
+        self.assertEqual(normalize(""),"")
+
     def test_all_native_scripts_compile(self):
         for path in SCRIPTS.glob('*.lua'):self.lua.compile(path.read_text(encoding='utf8'),name=path.name)
     def test_expiry_tracks_instances_and_does_not_age_fresh_draws(self):
