@@ -1,24 +1,15 @@
-# PukeyTogether
+# PukeyTogether · 异地联机预览版
 
-**《酒鬼女神的酒诡》非官方多人联机补丁**。在原版游戏里和朋友对战，两人上桌，最多六人观战。支持局域网开房和 Windows、Linux 独立服务器。
+本分支基于 [teliking/PukeyTogether v0.6.0-preview.1](https://github.com/teliking/PukeyTogether/tree/v0.6.0-preview.1) 开发。两人对战，最多六人观战。新增 EasyTier 异地开房、玩家中继、备用连接、局域网多地址邀请和逐轮轮换选杯先手。上游发布的安装包不含本分支改动。
 
-[下载预览版](https://github.com/teliking/PukeyTogether/releases/tag/v0.6.0-preview.1) · [安装与联机](#快速开始) · [开服指南](deploy/README.md) · [源码构建](docs/BUILDING.md) · [反馈问题](https://github.com/teliking/PukeyTogether/issues)
+版本 **0.6.0-preview.1-mesh.1** · 协议 8 · Windows x64 · Steam 版 1.0.1（构建 27263398）。双方使用同一版客户端。按[构建说明](docs/BUILDING.md)生成本分支的安装程序，文件位于 `dist/`。
 
-> [!IMPORTANT]
-> 当前版本为 **v0.6.0-preview.1**，联机协议为 **8**。客户端仅适配 Windows x64 上的 Steam 版 **1.0.1**（构建 **27263398**）。玩家、观众和服主请使用同一版本的补丁。
-
-## 下载
-
-**只想和朋友玩，下载 [Windows 客户端](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview.1/PukeyTogether-Client.exe) 即可。** 客户端也能创建临时局域网房间。独立服无需安装 Steam、游戏或 Python。
-
-| 使用场景 | 下载文件 | 包含内容 |
-| --- | --- | --- |
-| 参加对战或观战 | [Client.exe](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview.1/PukeyTogether-Client.exe) | Windows 客户端安装、更新与还原 |
-| 同一台电脑玩游戏和开服 | [Full.exe](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview.1/PukeyTogether-Full.exe) | 客户端和可导出的 Windows 独立服 |
-| 用 Windows 托管 | [Server.exe](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview.1/PukeyTogether-Server.exe) | 独立服务端 |
-| 用 Linux 托管 | [Server-linux-x86_64.tar.gz](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview.1/PukeyTogether-Server-linux-x86_64.tar.gz) | 独立服务端、配置示例和 systemd 服务 |
-
-Windows 安装包未签名。请从本仓库的 [Releases](https://github.com/teliking/PukeyTogether/releases) 下载，可用 [SHA256SUMS.txt](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview.1/SHA256SUMS.txt) 核对文件。GitHub 自动生成的 Source code 压缩包仅供开发使用。
+| 程序 | 用途 |
+| --- | --- |
+| `PukeyTogether-Client.exe` | 双方各安装一份，就可以异地开房和加入 |
+| `PukeyTogether-Relay.exe` | 可选，给愿意提供中继的玩家或个人云使用，见[配置示例](deploy/MESH_RELAY.md) |
+| `PukeyTogether-Full.exe` | 客户端和可导出的 Windows 独立房间服 |
+| `PukeyTogether-Server.exe` | 单独托管房间。异地开房无需运行此程序 |
 
 ## 快速开始
 
@@ -32,15 +23,23 @@ Windows 安装包未签名。请从本仓库的 [Releases](https://github.com/te
 
 | 连接方式 | 房主或服主 | 其他成员 |
 | --- | --- | --- |
-| 临时局域网房间 | 点击 **创建房间**，在房间信息里复制邀请地址 | 复制收到的 `pukey://` 地址，点击 **剪贴板加入房间** |
+| 异地房间 | 点击 **异地开房**，等显示 **复制异地邀请**，私下发给朋友 | 复制完整 `pukey+mesh://` 邀请，点击 **剪贴板加入房间** |
+| 临时局域网房间 | 点击 **局域网开房**，在房间信息里选择对应的局域网、EasyTier 或 Tailscale 地址 | 复制收到的 `pukey://` 地址，点击 **剪贴板加入房间** |
 | 独立服务器 | 按[开服指南](deploy/README.md)启动服务，把地址和房间密码发给朋友 | 点击 **加入服务器**，输入地址及可选密码 |
 
-独立服地址示例为 `192.168.1.10:38172` 或 `game.example.org:38172`。使用默认 TCP 端口 `38172` 时可省略端口号。跨网络联机需要玩家能直接访问服务器。本版不提供 Steam 中继或自动穿透。
+独立服地址示例为 `192.168.1.10:38172` 或 `game.example.org:38172`。使用默认 TCP 端口 `38172` 时可省略端口号。使用独立服时玩家需能访问该地址。
+
+**异地房间**：第一次使用时下载并验证 [EasyTier 2.6.4](https://github.com/EasyTier/EasyTier/releases/tag/v2.6.4)（约 31 MiB）。本模式在用户态转发本局的 TCP 端口，不安装虚拟网卡。每次建房生成新的网络密钥，邀请中含入场凭证，请勿公开。房主保持在线；异地房不支持转让。离房时结束本房的组网进程。若无法下载，可将原始 `easytier-windows-x86_64-v2.6.4.zip` 放入 `%LOCALAPPDATA%\PukeyTogether\EasyTier` 后重试。
+
+- 使用 [EasyTier 社区节点](https://ruixuan.online/uptime/easytierv2/) `tcp://225284.xyz:11010` 与 `tcp://et.sumnight.top:11010` 发现对端、协助打洞，在直连建立前或不可用时中转。可用性随节点变化。组网开启安全模式；网络节点仍可看到连接地址等元数据。不要把组网邀请发给中继运营者。
+- 有志愿节点时，双方用相同的 [mesh.json](deploy/MESH_RELAY.md) 覆盖默认列表。每组最多 8 个地址，至少有一个共同可达节点。首次连接卡住时可取消，核对两端节点配置后重试。
+- 个人云默认关闭。启用后，房主约 10 秒后向独立的备用网络注册待命；来宾仅在主路持续不可用时启用备用。主路恢复后先握手核对房间和席位，再切回。房间信息会显示检测到的路径。中继只转发数据，对战逻辑仍由甲方玩家执行。
+- 已有虚拟局域网时，直接用 **局域网开房**。网卡列表只保存在房主本地；手动安装的 Tailscale 和 EasyTier 需先自行组网。
 
 ### 3. 选人并开局
 
 - **上桌**　房主在 **房间设置 → 选人** 中指定两人，或从在线成员中随机抽两人。房主也可以旁观。
-- **准备**　两名玩家确认准备后，系统抽签决定先手。其他成员自动进入观战，也可以中途加入。
+- **准备**　两名玩家确认准备后，首轮随机决定选杯先手，以后每次实际进入选杯阶段轮换。逆序效果只影响当轮；出牌阶段顺序沿用原版。其他成员自动进入观战，也可以中途加入。
 - **对战**　双方各自抽牌、出牌和选杯。已被拿走的酒杯不能再选。观众能看到公开牌桌和结算，看不到手牌与私人探查结果。
 - **聊天**　按 `T` 或点击聊天按钮，消息显示在画面顶部。观众也能参与。
 - **换人**　多人局结算后选择 **返回房间**，房主可重新指定玩家。探索与剧情仍为单人流程。
@@ -88,7 +87,7 @@ Windows 安装包未签名。请从本仓库的 [Releases](https://github.com/te
 
 请只与信任的玩家和服主联机。甲方客户端执行原版对战规则，服务端管理房间并转发数据，处理过程中可以接触乙方私有状态。客户端编号没有绑定 Steam 身份。临时局域网房间使用明文 TCP。
 
-提交 [Issue](https://github.com/teliking/PukeyTogether/issues) 时请附上补丁版本、游戏构建号、连接方式、所在席位及复现步骤。请勿上传密码、邀请地址、`server.json`、`server.pem` 或完整的 `bridge` 目录。
+反馈本分支的问题时请附上补丁版本、游戏构建号、连接方式、所在席位及复现步骤。请勿上传密码、邀请地址、`server.json`、`server.pem` 或完整的 `bridge` 目录。
 
 ## 开发与致谢
 
