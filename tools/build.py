@@ -45,6 +45,8 @@ def build():
         raise ValueError("UE4SS checksum mismatch")
     server=freeze("Server.py","PukeyTogether-Server",OUT,["--exclude-module","pukey_pvp.native_adapter"])
     bridge=freeze("NativeBridge.py","PukeyNativeBridge",BUILD,["--windowed"])
+    relay=freeze("Relay.py","PukeyTogether-Relay",OUT,[])
+    (OUT/"PukeyTogether-Relay.exe.sha256").write_text(f"{sha(relay)}  {relay.name}\n",encoding="ascii")
     assets=[server]
     with tempfile.TemporaryDirectory(dir=BUILD) as temp:
         bundle=Path(temp)
