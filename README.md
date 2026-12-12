@@ -2,23 +2,23 @@
 
 **《酒鬼女神的酒诡》非官方多人联机补丁**。在原版游戏里和朋友对战，两人上桌，最多六人观战。支持局域网开房和 Windows、Linux 独立服务器。
 
-[下载预览版](https://github.com/teliking/PukeyTogether/releases/tag/v0.6.0-preview) · [安装与联机](#快速开始) · [开服指南](deploy/README.md) · [源码构建](docs/BUILDING.md) · [反馈问题](https://github.com/teliking/PukeyTogether/issues)
+[下载预览版](https://github.com/teliking/PukeyTogether/releases/tag/v0.6.0-preview.1) · [安装与联机](#快速开始) · [开服指南](deploy/README.md) · [源码构建](docs/BUILDING.md) · [反馈问题](https://github.com/teliking/PukeyTogether/issues)
 
 > [!IMPORTANT]
-> 当前版本为 **v0.6.0-preview**，联机协议为 **8**。客户端仅适配 Windows x64 上的 Steam 版 **1.0.1**（构建 **27263398**）。玩家、观众和服主请使用同一版本的补丁。
+> 当前版本为 **v0.6.0-preview.1**，联机协议为 **8**。客户端仅适配 Windows x64 上的 Steam 版 **1.0.1**（构建 **27263398**）。玩家、观众和服主请使用同一版本的补丁。
 
 ## 下载
 
-**只想和朋友玩，下载 [Windows 客户端](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview/PukeyTogether-Client.exe) 即可。** 客户端也能创建临时局域网房间。独立服无需安装 Steam、游戏或 Python。
+**只想和朋友玩，下载 [Windows 客户端](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview.1/PukeyTogether-Client.exe) 即可。** 客户端也能创建临时局域网房间。独立服无需安装 Steam、游戏或 Python。
 
 | 使用场景 | 下载文件 | 包含内容 |
 | --- | --- | --- |
-| 参加对战或观战 | [Client.exe](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview/PukeyTogether-Client.exe) | Windows 客户端安装、更新与还原 |
-| 同一台电脑玩游戏和开服 | [Full.exe](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview/PukeyTogether-Full.exe) | 客户端和可导出的 Windows 独立服 |
-| 用 Windows 托管 | [Server.exe](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview/PukeyTogether-Server.exe) | 独立服务端 |
-| 用 Linux 托管 | [Server-linux-x86_64.tar.gz](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview/PukeyTogether-Server-linux-x86_64.tar.gz) | 独立服务端、配置示例和 systemd 服务 |
+| 参加对战或观战 | [Client.exe](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview.1/PukeyTogether-Client.exe) | Windows 客户端安装、更新与还原 |
+| 同一台电脑玩游戏和开服 | [Full.exe](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview.1/PukeyTogether-Full.exe) | 客户端和可导出的 Windows 独立服 |
+| 用 Windows 托管 | [Server.exe](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview.1/PukeyTogether-Server.exe) | 独立服务端 |
+| 用 Linux 托管 | [Server-linux-x86_64.tar.gz](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview.1/PukeyTogether-Server-linux-x86_64.tar.gz) | 独立服务端、配置示例和 systemd 服务 |
 
-Windows 安装包未签名。请从本仓库的 [Releases](https://github.com/teliking/PukeyTogether/releases) 下载，可用 [SHA256SUMS.txt](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview/SHA256SUMS.txt) 核对文件。GitHub 自动生成的 Source code 压缩包仅供开发使用。
+Windows 安装包未签名。请从本仓库的 [Releases](https://github.com/teliking/PukeyTogether/releases) 下载，可用 [SHA256SUMS.txt](https://github.com/teliking/PukeyTogether/releases/download/v0.6.0-preview.1/SHA256SUMS.txt) 核对文件。GitHub 自动生成的 Source code 压缩包仅供开发使用。
 
 ## 快速开始
 
