@@ -20,6 +20,10 @@ from urllib.parse import urlsplit
 PROTOCOL=8
 GAME_HASH="aae6cb98ba6a8cc109ca9708174995a997b34c9e2d7ad2c29d2068f2975ae1b7"
 LIMIT=65536
+INVITE_REFRESH_SECONDS=3
+LAN_NETWORKS=tuple(map(ipaddress.IPv4Network,("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")))
+SHARED_NETWORK=ipaddress.IPv4Network("100.64.0.0/10")
+BENCHMARK_NETWORK=ipaddress.IPv4Network("198.18.0.0/15")
 
 
 def atomic(path, value):
@@ -77,6 +81,55 @@ def local_address():
     return "127.0.0.1"
 
 
+def adapter_addresses() -> list[tuple[str,str]]:
+    """Return active local unicast IPv4 addresses and their adapter names."""
+    try:
+        import psutil
+    except ImportError:
+        return []
+    try:
+        stats=psutil.net_if_stats()
+        adapters=psutil.net_if_addrs()
+    except (OSError,psutil.Error):
+        return []
+    result=[]
+    for name,entries in adapters.items():
+        if name not in stats or not stats[name].isup:continue
+        for entry in entries:
+            if entry.family!=socket.AF_INET or entry.address==entry.broadcast:continue
+            try:ip=ipaddress.IPv4Address(entry.address)
+            except ipaddress.AddressValueError:continue
+            if (ip.is_unspecified or ip.is_loopback or ip.is_link_local or ip.is_multicast
+                    or ip.is_reserved or ip in BENCHMARK_NETWORK):continue
+            result.append((name,str(ip)))
+    return result
+
+
+def adapter_kind(name):
+    name=name.strip().casefold()
+    if "easytier" in name or name.startswith("et_"):return "EasyTier"
+    if "tailscale" in name:return "Tailscale"
+    return None
+
+
+def invite_label(name,ip):
+    kind=adapter_kind(name)
+    private=any(ip in net for net in LAN_NETWORKS)
+    if kind=="Tailscale":return kind if ip in SHARED_NETWORK else None
+    if kind=="EasyTier":return kind if private or ip in SHARED_NETWORK else None
+    name=name.strip().casefold()
+    if not private or name.startswith(("tun","tap","veth","virbr","wg")) or any(tag in name for tag in (
+            "virtual","vmware","vethernet","wsl","docker","clash","mihomo","sing-box","wintun",
+            "wireguard","vpn","zerotier","hamachi","loopback","_tun","_tap")):
+        return None
+    return "局域网"
+
+
+def invite_url(address,port,code):
+    host=f"[{address}]" if ":" in address else address
+    return f"pukey://{host}:{port}/{code}"
+
+
 def public_snapshot(value):
     # Only the public table goes to spectators, including a spectating room owner.
     keys=("room_id","sequence","turn","native_phase","phase","actor","winner","settlement",
@@ -122,9 +175,11 @@ class Agent:
         self.muted=set();self.blocked=set()
         self.preparing=None;self.candidate=None
         self.staged=None
+        self.mesh=None;self.mesh_task=None
         self.last_snapshot=None
         self.room=None;self.error="";self.counter=0;self.seen=set()
         self._server_task=None;self.events=[];self.adapter=None
+        self._clear_invite_adapters()
         self.chat=[];self.chat_serial=0;self.chat_last={}
         self.verify_game=verify_game
         self.game_hash=GAME_HASH if not verify_game else ""
@@ -141,10 +196,45 @@ class Agent:
                 except (ValueError,OSError) as error:self.error=str(error);self.game_hash=""
 
     def state(self):
-        return {"protocol":PROTOCOL,"agent_session":self.session,"room":self.room,
-                "game_session":self.game_session,
-                "error":self.error,"updated_at":time.time(),"events":self.events,"game_hash":self.game_hash,
-                "game_pid":self.adapter.pid if self.adapter else None,"game_focused":self.game_focused()}
+        state={"protocol":PROTOCOL,"agent_session":self.session,"room":self.room,
+               "game_session":self.game_session,
+               "error":self.error,"updated_at":time.time(),"events":self.events,"game_hash":self.game_hash,
+               "game_pid":self.adapter.pid if self.adapter else None,"game_focused":self.game_focused()}
+        if self.mesh:
+            state["mesh_status"]=self.mesh.status
+            if self.mesh.host:
+                if self.mesh.invite:state["mesh_invite"]=self.mesh.invite
+                else:state["room"]=None  # don't show the loopback address while starting
+        elif not self.dedicated and self.server and self.room and self.room["owner"]:
+            # This list belongs to the local bridge only. self.room goes over TCP.
+            state["invite_choices"]=self._invite_choices(self.room["port"])
+        return state
+
+    def _clear_invite_adapters(self,preferred=""):
+        self._invite_adapters=[];self._invite_adapters_expire=0
+        self._invite_preferred=preferred
+
+    def _invite_choices(self,port):
+        bounds={name[0] for sock in self.server.sockets if sock.family==socket.AF_INET
+                and (name:=sock.getsockname())[1]==port}
+        if not bounds:return []
+        now=time.monotonic()
+        if now>=self._invite_adapters_expire:
+            self._invite_adapters=adapter_addresses()
+            self._invite_adapters_expire=now+INVITE_REFRESH_SECONDS
+        items=[]
+        for name,address in self._invite_adapters:
+            if address not in bounds and "0.0.0.0" not in bounds:continue
+            ip=ipaddress.IPv4Address(address)
+            label=invite_label(name,ip)
+            if label:items.append((label,address,int(ip)))
+        order={"局域网":0,"EasyTier":1,"Tailscale":2}
+        result=[];seen=set()
+        for label,address,_ in sorted(items,key=lambda item:(order[item[0]],item[1]!=self._invite_preferred,item[2])):
+            if address in seen:continue
+            seen.add(address)
+            result.append({"label":f"{label} · {address}","invite":invite_url(address,port,self._code)})
+        return result
 
     def read_game_session(self):
         try:return (self.bridge/"native-game-session.txt").read_text(encoding="ascii").strip()
@@ -200,11 +290,16 @@ class Agent:
     async def publish(self):
         self.write()
         if self.server and self.room:
-            await asyncio.gather(*(self.send_to(i, {"type":"room", "room":{
-                **self.room, "seat":self.seat_of(i), "member":i, "owner":i==self.owner_id,"muted":i in self.muted
-            }}) for i in list(self.links)))
+            def room_for(i,writer):
+                room=dict(self.room,seat=self.seat_of(i),member=i,owner=i==self.owner_id,muted=i in self.muted)
+                if not self.dedicated:
+                    # Share only the interface the guest actually reached.
+                    local=writer.get_extra_info("sockname")
+                    room["invite"]=invite_url(local[0],local[1],self._code) if local and not self.mesh else ""
+                return {"type":"room","room":room}
+            await asyncio.gather(*(self.send_to(i,room_for(i,writer)) for i,writer in list(self.links.items())))
 
-    async def host(self,port=38172,bind="0.0.0.0"):
+    async def host(self,port=38172,bind="0.0.0.0",*,mesh=None):
         if self.game_hash!=GAME_HASH:raise ValueError("游戏版本不匹配，无法创建房间")
         await self.leave()
         self.error=""
@@ -214,13 +309,17 @@ class Agent:
         self.next_member=1
         self.players=[0,-1]
         self.chat=[];self.chat_serial=0;self.chat_last={}
-        self.server=await asyncio.start_server(self.accept,bind,port,limit=LIMIT)
-        actual=self.server.sockets[0].getsockname()[1]
+        self.server=await asyncio.start_server(self.accept,bind,port,family=socket.AF_INET,limit=LIMIT)
+        address,actual=self.server.sockets[0].getsockname()
         code=secrets.token_hex(8).upper()
+        self._code=code
+        self.mesh=mesh
+        self._clear_invite_adapters(local_address() if address=="0.0.0.0" else address)
+        choices=self._invite_choices(actual)
+        default=choices[0]["invite"] if choices else invite_url("127.0.0.1" if address=="0.0.0.0" else address,actual,code)
         self.room={"id":uuid.uuid4().hex,"member":0,"owner":True,"phase":"lobby",
                    "ready":[False,False],"revision":0,"capacity":4,"alcohol_limit":19,"hand_limit":4,
-                   "invite":f"pukey://{local_address()}:{actual}/{code}","port":actual}
-        self._code=code
+                   "invite":default,"port":actual}
         self.update_roster()
         self.event("room_created")
         await self.publish()
@@ -267,7 +366,32 @@ class Agent:
             if not isinstance(identity,str) or len(identity)!=32 or any(c not in "0123456789abcdef" for c in identity):raise ValueError("客户端编号无效")
             if identity in self.blocked:
                 writer.write(frame({"type":"kicked"}));await writer.drain();return
+            if self.mesh:
+                key=hello.get("resume")
+                if not isinstance(key,str) or len(key)!=48 or not key.isascii():
+                    raise ValueError("异地客户端版本不匹配")
+                old=self.mesh.live_keys.get(identity)
+                if "replace_room" in hello:
+                    if (not old or not secrets.compare_digest(key,old[0])
+                            or self.room["id"]!=hello["replace_room"]
+                            or self.identities.get(old[1])!=identity or old[1] not in self.links):
+                        raise ValueError("连接所属的房间已变化")
+                    # Keep the working stream until this peer proves that the
+                    # candidate path carries traffic in both directions.
+                    current=old[1]
+                    previous=self.links[current]
+                    writer.write(frame({"type":"path_ready","room_id":self.room["id"],"member":current}))
+                    await writer.drain()
+                    confirm=await asyncio.wait_for(receive(reader),3)
+                    if (confirm!={"type":"switch_path"} or self.server is not server
+                            or self.links.get(current) is not previous
+                            or self.room["id"]!=hello["replace_room"]):
+                        return
+                    self.links.pop(current).close()
             member=self.add_member(identity,writer)
+            if self.mesh:
+                self.mesh.live_keys[identity]=(key,member)
+                self.mesh.connected=True
             self.event("peer_connected",member=member)
             await self.publish()
             if self.last_snapshot and self.room and self.room["phase"]=="playing":
@@ -295,6 +419,9 @@ class Agent:
         finally:
             if member is not None and self.links.get(member) is writer:
                 del self.links[member]
+                if self.mesh:
+                    self.mesh.connected=bool(self.links)
+                    self.mesh.live_keys.pop(identity,None)
                 seat=self.seat_of(member)
                 # Preserve a disconnected player's place while a game is in progress.
                 if seat==2 or self.room["phase"] in ("lobby","finished"):
@@ -336,6 +463,7 @@ class Agent:
             if type(target) is not int or target==self.owner_id or target not in self.identities:
                 raise ValueError("请选择其他房间成员")
             if op=="transfer":
+                if self.mesh:raise ValueError("异地房间暂不支持转让")
                 await self.transfer(target)
                 return
             if op=="mute":self.muted.add(target)
@@ -434,6 +562,7 @@ class Agent:
             for i in others:links[i].write(frame(dict(type="switch_host",token=token,invite=invite)))
             committed=True
             self.server.close();self.server=None
+            self._clear_invite_adapters()
             self.links.clear()
             for writer in links.values():writer.close()
             self.room={**room,"owner":False}
@@ -456,7 +585,8 @@ class Agent:
         if room["owner_id"]!=self.room["member"] or room["id"]!=self.room["id"]:
             raise ValueError("房间已变化")
         self.owner_id=room["owner_id"]
-        self._code=parse_invite(room["invite"])[2]
+        address,_,self._code=parse_invite(room["invite"])
+        self._clear_invite_adapters(address)
         self.member_numbers=msg["numbers"];self.next_member=msg["next_member"]
         self.identities={int(k):v for k,v in msg["identities"].items()}
         self.muted=set(msg["muted"]);self.blocked=set(msg["blocked"])
@@ -626,12 +756,72 @@ class Agent:
             self.event("playing")
             await self.publish()
 
+    async def begin_mesh(self,invite=None):
+        from .mesh import Mesh
+        if self.game_hash!=GAME_HASH:raise ValueError("游戏版本不匹配，无法组网")
+        mesh=Mesh(self.bridge,invite)
+        if mesh.host:
+            await self.host(0,"127.0.0.1",mesh=mesh)
+        else:
+            await self.leave()
+            self.mesh=mesh
+            self.error=""
+        self.mesh_task=asyncio.create_task(self.open_mesh(mesh))
+        self.write()
+
+    async def open_mesh(self,mesh):
+        try:
+            if mesh.host:
+                await mesh.start(self.room["port"],self._code)
+            else:
+                await mesh.start()
+                endpoint=("127.0.0.1",mesh.primary.forward,mesh.code)
+                self.join_task=asyncio.create_task(self.join_loop(endpoint))
+        except (OSError, ValueError, RuntimeError) as error:
+            self.error=str(error) or "异地组网失败"
+            self.mesh_task=None
+            await self.leave()
+        finally:
+            if self.mesh_task is asyncio.current_task():self.mesh_task=None
+            self.write()
+
     async def join(self,invite,password=''):
+        if isinstance(invite,str) and invite.startswith("pukey+mesh://"):
+            await self.begin_mesh(invite)
+            return
         if self.game_hash!=GAME_HASH:raise ValueError("游戏版本不匹配，无法加入房间")
         from .direct import endpoint_for
         endpoint=endpoint_for(invite,password)
         await self.leave();self.error=""
         self.join_task=asyncio.create_task(self.join_loop(endpoint))
+
+    async def return_to_primary(self,hello):
+        writer=None
+        try:
+            room=self.room
+            async with asyncio.timeout(2):
+                reader,writer=await asyncio.open_connection("127.0.0.1",self.mesh.primary.forward,limit=LIMIT)
+                writer.write(frame(dict(hello,replace_room=room["id"])))
+                await writer.drain()
+                response=await receive(reader)
+                expected={"type":"path_ready","room_id":room["id"],"member":room["member"]}
+                if response!=expected:return None
+                writer.write(frame({"type":"switch_path"}))
+                await writer.drain()
+                update=await receive(reader)
+                fresh=update.get("room")
+                if (update.get("type")!="room" or not isinstance(fresh,dict)
+                        or fresh.get("id")!=room["id"] or fresh.get("member")!=room["member"]
+                        or fresh.get("dedicated")):return None
+                self.room=fresh
+                self.mesh.using_backup=False
+                accepted=writer
+                writer=None
+                return reader,accepted
+        except (OSError,ValueError,TimeoutError):
+            return None
+        finally:
+            if writer:writer.close()
 
     async def join_loop(self,endpoint):
         address,port,code=endpoint[:3]
@@ -645,9 +835,12 @@ class Agent:
                 elif self.staged:
                     reader,writer,_=self.staged;self.staged=None
                 else:
+                    if self.mesh:port=self.mesh.next_port()
                     reader,writer=await asyncio.wait_for(asyncio.open_connection(address,port,limit=LIMIT),5)
                 self.peer=writer
-                await self.send_peer({"type":"join","protocol":PROTOCOL,"game_hash":GAME_HASH,"code":code,"client_id":self.client_id})
+                hello={"type":"join","protocol":PROTOCOL,"game_hash":GAME_HASH,"code":code,"client_id":self.client_id}
+                if self.mesh:hello["resume"]=self.mesh.resume_key
+                await self.send_peer(hello)
                 last_data=time.monotonic();last_ping=0
                 while self.join_task is asyncio.current_task():
                     try:
@@ -655,11 +848,14 @@ class Agent:
                         async with asyncio.timeout(.2):
                             message=await receive(reader)
                         last_data=time.monotonic();kind=message.get("type")
-                        if direct and kind in ("prepare_host","prepare_link","switch_host","take_host"):
-                            raise ValueError("独立服务器不支持切换连接")
+                        if (direct or self.mesh) and kind in ("prepare_host","prepare_link","switch_host","take_host"):
+                            raise ValueError("此房间不支持切换连接")
                         if kind=="error":raise ValueError(message.get("error","连接失败"))
                         if kind=="kicked":
                             self.error="已被房主移出本房间";self.room=None
+                            if self.mesh:
+                                await self.mesh.close()
+                                self.mesh=None
                             self.event("kicked");return
                         if kind=="room":
                             incoming=message["room"]
@@ -670,6 +866,7 @@ class Agent:
                                     pin()
                                     pin=None
                                 incoming["invite"]=endpoint[3]
+                            if self.mesh:self.mesh.connected=True
                             self.room=incoming;self.owner_id=self.room["owner_id"];self.error=""
                         elif kind in ("prepare_host","prepare_link") and self.room:
                             token=message["token"]
@@ -700,17 +897,33 @@ class Agent:
                         else:raise ValueError("不支持的消息")
                         self.write()
                     except asyncio.TimeoutError:pass
+                    if self.mesh and self.mesh.try_return():
+                        streams=await self.return_to_primary(hello)
+                        if streams:
+                            writer.close()
+                            reader,writer=streams
+                            self.peer=writer
+                            last_data=time.monotonic()
                     if time.monotonic()-last_data>5:raise ConnectionError("房主未响应")
                     if time.monotonic()-last_ping>1:
                         await self.send_peer({"type":"ping"});last_ping=time.monotonic()
             except (ValueError,OSError,ConnectionError,asyncio.TimeoutError) as error:
                 self.error=str(error) or "连接房主超时"
+                # A tunnel can be listening before NAT traversal or failover finishes.
+                if self.mesh and not self.room:
+                    if isinstance(error,ValueError):
+                        await self.mesh.close()
+                        self.mesh=None
+                        self.write()
+                        return
+                    self.error=""
                 if self.room and self.room["connected"][0]:
                     self.room["connected"][0]=False
                     self.event("peer_disconnected",reason=self.error)
                 else:
                     self.write()
             finally:
+                if self.mesh:self.mesh.connected=False
                 if self.peer is writer:self.peer=None
                 if writer:writer.close()
                 if self.candidate and not self.server:self.clear_candidate()
@@ -720,6 +933,10 @@ class Agent:
 
     async def leave(self):
         self.clear_candidate()
+        if self.mesh_task:
+            task=self.mesh_task;self.mesh_task=None;task.cancel()
+            try:await task
+            except asyncio.CancelledError:pass
         if self.join_task:
             task=self.join_task;self.join_task=None;task.cancel()
             try:await task
@@ -731,7 +948,11 @@ class Agent:
             self.links.clear()
             await self.server.wait_closed()
             self.server=None
+        if self.mesh:
+            await self.mesh.close()
+            self.mesh=None
         self.last_snapshot=None
+        self._clear_invite_adapters()
         self.room=None;self.write()
 
     async def command(self,data):
@@ -748,6 +969,7 @@ class Agent:
             elif self.adapter:self.adapter.restore()
             self.event("adapter_ready",request_id=data.get("request_id"),paused=kind=="defer_ai")
         elif kind=="host":await self.host()
+        elif kind=="host_mesh":await self.begin_mesh()
         elif kind=="join":await self.join(data.get("invite"),data.get("password",""))
         elif kind=="leave":await self.leave()
         elif kind in ("manage","configure") and self.room and self.room.get("dedicated"):
