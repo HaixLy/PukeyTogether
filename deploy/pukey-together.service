@@ -1,0 +1,31 @@
+[Unit]
+Description=PukeyTogether dedicated room
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+User=pukey-together
+StateDirectory=pukey-together
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/pukey-together
+ExecStart=/opt/pukey-together/PukeyTogether-Server --config /var/lib/pukey-together/server.json
+Restart=on-failure
+RestartSec=4
+UMask=0077
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=512M
+TasksMax=64
+LimitNOFILE=512
+
+[Install]
+WantedBy=multi-user.target

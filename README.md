@@ -10,7 +10,8 @@
 | --- | --- | --- |
 | `PukeyTogether-Client.exe` | 玩家、观众 | 安装或还原游戏补丁，支持直连和原有局域网开房 |
 | `PukeyTogether-Full.exe` | 想在同一台电脑玩和开服的人 | 客户端安装器，另有「导出独立服务端」按钮 |
-| `PukeyTogether-Server.exe` | 只负责托管的人 | 独立服务器，无需 Steam、游戏或外部 Python 环境 |
+| `PukeyTogether-Server.exe` | Windows 服主 | 独立服务器，无需 Steam、游戏或外部 Python 环境 |
+| `PukeyTogether-Server-linux-x86_64.tar.gz` | Linux 服主 | 包含独立程序、示例配置和 systemd 服务，在 Debian 12 x86-64 验证 |
 
 Windows 版使用随包的运行时。用 `Get-FileHash .\PukeyTogether-Client.exe` 等命令与 `SHA256SUMS.txt` 核对文件。预览版未签名。
 
@@ -24,7 +25,21 @@ Windows 版使用随包的运行时。用 `Get-FileHash .\PukeyTogether-Client.e
 
 ## 自己开服
 
-将 Server 放在独立的可写文件夹中。Full 的「导出独立服务端」也会得到相同的文件。首次启动会生成 `server.json` 和包含身份密钥的 `server.pem`。要在首次监听前启用密码，先手工创建以下配置。
+[Windows / Linux 开服说明](deploy/README.md) 包含 Linux 开机自启步骤。两种服务端使用相同的协议和配置，不需要安装 Steam。游戏客户端仍需 Windows 原版游戏。
+
+Linux 版可在下载目录验证和解压，随后按说明创建配置。
+
+```sh
+sha256sum -c PukeyTogether-Server-linux-x86_64.tar.gz.sha256
+mkdir -p PukeyTogether
+tar -xzf PukeyTogether-Server-linux-x86_64.tar.gz -C PukeyTogether
+cd PukeyTogether
+cp -n server.example.json server.json
+# 先编辑 server.json，配置监听地址及房间密码
+./PukeyTogether-Server
+```
+
+Windows 将 Server 放在独立的可写文件夹中。Full 的「导出独立服务端」也会得到相同的文件。首次启动会生成 `server.json` 和包含身份密钥的 `server.pem`。要在首次监听前启用密码，先手工创建以下配置。
 
 ```json
 {
@@ -72,7 +87,16 @@ py -3.12 -m venv .venv
 
 产物在 `dist/`。给最后一条命令追加 `--game-exe "完整的游戏 Win64 Shipping EXE 路径"` 可在临时目录复制本机 EXE 并验证安装和还原。测试不会启动游戏或打包本体。
 
-只运行独立服可在 Python 3.12 环境中执行以下命令。默认在当前工作目录读取配置，也可以用 `--config` 指定路径。
+Linux 上构建独立服使用 Python 3.11 或 3.12、venv、对应的共享 libpython 和 binutils。产物仅打包服务端及通用说明文件，不打包本机配置或证书。
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-server.txt pyinstaller==6.22.0
+.venv/bin/python -m unittest discover -s tests -p test_dedicated.py
+.venv/bin/python tools/build_linux.py
+```
+
+只运行独立服可在 Python 3.11 或 3.12 环境中执行以下命令。默认在当前工作目录读取配置，也可以用 `--config` 指定路径。
 
 ```sh
 python -m pip install -r requirements-server.txt

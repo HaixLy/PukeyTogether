@@ -172,7 +172,8 @@ class Agent:
     async def send_peer(self,value):
         if self.peer and not self.peer.is_closing():
             self.peer.write(frame(value))
-            await asyncio.wait_for(self.peer.drain(),3)
+            async with asyncio.timeout(3):
+                await self.peer.drain()
 
     async def send_to(self, member, message):
         writer = self.links.get(member)
@@ -635,7 +636,7 @@ class Agent:
     async def join_loop(self,endpoint):
         address,port,code=endpoint[:3]
         direct=len(endpoint)==4
-        while True:
+        while self.join_task is asyncio.current_task():
             writer=None
             try:
                 if direct:
@@ -648,9 +649,11 @@ class Agent:
                 self.peer=writer
                 await self.send_peer({"type":"join","protocol":PROTOCOL,"game_hash":GAME_HASH,"code":code,"client_id":self.client_id})
                 last_data=time.monotonic();last_ping=0
-                while True:
+                while self.join_task is asyncio.current_task():
                     try:
-                        message=await asyncio.wait_for(receive(reader),.2)
+                        # Keep reads in the joining task so leave() wins a concurrent disconnect.
+                        async with asyncio.timeout(.2):
+                            message=await receive(reader)
                         last_data=time.monotonic();kind=message.get("type")
                         if direct and kind in ("prepare_host","prepare_link","switch_host","take_host"):
                             raise ValueError("独立服务器不支持切换连接")
