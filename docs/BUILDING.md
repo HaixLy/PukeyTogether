@@ -16,6 +16,16 @@ py -3.12 -m venv .venv
 
 产物在 `dist/`。给最后一条命令追加 `--game-exe "完整的游戏 Win64 Shipping EXE 路径"` 可在临时目录复制本机 EXE 并验证安装和还原。测试不会启动游戏或打包本体。
 
+## 异地房回环测试
+
+先将 [EasyTier Windows x64 v2.6.4](https://github.com/EasyTier/EasyTier/releases/tag/v2.6.4) 的原始压缩包解压到 `vendor/et`，或使用 `--tools` 指定包含 `easytier-core.exe`、`easytier-cli.exe`、`Packet.dll` 的目录。脚本检查三个文件的 SHA256，启动临时房主、来宾、首选与备用中继，禁用外部发现及打洞，只使用本机回环。验证房间、操作、主路中断、结算和恢复主路后继续聊天。
+
+~~~powershell
+.\.venv\Scripts\python.exe -B tools/smoke_mesh.py
+~~~
+
+Windows 构建另生成 `dist/PukeyTogether-Relay.exe` 和独立的校验文件 `PukeyTogether-Relay.exe.sha256`。玩家客户端不捆绑 EasyTier；第一次使用异地房间时再获取。志愿节点部署见[中继说明](../deploy/MESH_RELAY.md)。
+
 ## Linux 独立服
 
 构建独立服使用 Python 3.11 或 3.12、venv、对应的共享 libpython 和 binutils。产物仅打包服务端及通用说明文件，不打包本机配置或证书。
